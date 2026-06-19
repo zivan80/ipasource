@@ -19,6 +19,10 @@ generate_source.py
 
 脚本扫描指定目录下的 `.ipa` 文件，从每个 IPA 内部的 `Info.plist` 提取元数据，生成符合 LiveContainer 规范的 `apps.json`。同时调用 Alist API 登录获取临时 token，所有下载链接附带 `?token=xxx`，无需开启 guest 访问。
 
+## 预览
+
+![预览](https://github.com/zivan80/ipasource/raw/main/docs/screenshot.png)
+
 ## 依赖
 
 - Python 3.10+（仅使用标准库，无需 pip install）
