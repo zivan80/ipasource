@@ -6,12 +6,17 @@
 
 ```
 IPA 文件目录 ──→ generate_source.py ──→ apps.json + icons/
-      │                                        │
-      └── Alist / 任意 HTTP 服务 ←──────────────┘
-                                            LiveContainer 读取
+      │                 │                        │
+      │           Alist API 登录                  │
+      │           (获取临时 token)                 │
+      │                 │                        │
+      └── Alist / HTTP 服务 ←─── ?token=xxx ─────┘
+                                    LiveContainer 读取
 ```
 
 脚本扫描指定目录下的所有 `.ipa` 文件，从每个 IPA 内部的 `Info.plist` 提取应用名称、Bundle ID、版本号、图标等元数据，生成符合 LiveContainer 规范的 `apps.json`。图标从 IPA 内提取并保存为独立 PNG 文件。
+
+如果配置了 Alist 认证信息，脚本会在运行时自动调用 Alist API 登录获取临时 token，所有下载链接会附带 `?token=xxx`，无需开启 guest 访问。
 
 ## 依赖
 
@@ -40,6 +45,9 @@ python3 generate_source.py
 | `BASE_DOWNLOAD_URL` | IPA 文件的 HTTP 下载地址前缀，**必须以 `/` 结尾** | `https://nas.example.com/d/IPA/` |
 | `IPA_DIR` | 本地 IPA 文件所在目录 | `/Volumes/nas/IPA` |
 | `OUTPUT_DIR` | `apps.json` 和图标的输出目录（通常与 IPA_DIR 相同） | `/Volumes/nas/IPA` |
+| `ALIST_API_URL` | Alist 内网 API 地址（用于获取下载 token，可选） | `https://192.168.1.100:5244` |
+| `ALIST_USERNAME` | Alist 用户名（可选，留空则不启用 token 认证） | `ipa` |
+| `ALIST_PASSWORD` | Alist 密码（可选） | |
 
 运行后，`apps.json` 和 `icons/` 目录会生成在 `OUTPUT_DIR` 中。
 
@@ -53,7 +61,11 @@ https://your-server/d/IPA/apps.json
 
 ## 安全建议
 
-如果你通过 Alist 等服务对外提供下载（例如开启 guest 访问），请注意：
+### 推荐：Alist Token 认证（默认方案）
+
+配置 `ALIST_API_URL`、`ALIST_USERNAME`、`ALIST_PASSWORD` 后，脚本自动获取临时 token 并写入下载链接。Alist 无需开启 guest，token 默认 48 小时有效，每次运行脚本自动刷新。
+
+### 如果开启 guest 访问
 
 - **不要暴露内网 IP**：使用域名 + Cloudflare 代理，隐藏源站地址
 - **开启 Cloudflare 免费 CDN**：自带 DDoS 防护、缓存、热链接保护，对小带宽主机尤为重要

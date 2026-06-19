@@ -8,10 +8,13 @@ generate_source.py — 从 IPA 文件自动生成 LiveContainer apps.json
 import json
 import plistlib
 import re
+import ssl
 import sys
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 SCRIPT_DIR = Path(__file__).parent
 
@@ -44,13 +47,48 @@ SOURCE_IDENTIFIER = _env.get("SOURCE_IDENTIFIER", "com.local.ipasource")
 BASE_DOWNLOAD_URL = _env.get("BASE_DOWNLOAD_URL", "")
 IPA_DIR = Path(_env.get("IPA_DIR", "."))
 OUTPUT_DIR = Path(_env.get("OUTPUT_DIR", "."))
+ALIST_API_URL = _env.get("ALIST_API_URL", "")
+ALIST_USERNAME = _env.get("ALIST_USERNAME", "")
+ALIST_PASSWORD = _env.get("ALIST_PASSWORD", "")
 
 if not BASE_DOWNLOAD_URL:
     print("错误: .env 中未设置 BASE_DOWNLOAD_URL")
     sys.exit(1)
 
+# 是否启用 token 认证（三个 Alist 配置都填写时才启用）
+USE_TOKEN = bool(ALIST_API_URL and ALIST_USERNAME and ALIST_PASSWORD)
+ALIST_TOKEN = ""
+
 OUTPUT_FILE = OUTPUT_DIR / "apps.json"
 ICON_DIR = OUTPUT_DIR / "icons"
+
+
+def url_with_token(base: str) -> str:
+    """如果启用了 token 认证，在 URL 后拼接 ?token=xxx"""
+    if USE_TOKEN and ALIST_TOKEN:
+        return f"{base}?token={ALIST_TOKEN}"
+    return base
+
+
+def alist_login() -> bool:
+    """调用 Alist API 获取下载 token"""
+    api = ALIST_API_URL.rstrip("/")
+    body = json.dumps({"username": ALIST_USERNAME, "password": ALIST_PASSWORD}).encode()
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    req = Request(f"{api}/api/auth/login", data=body, headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(req, context=ctx, timeout=10) as resp:
+            data = json.loads(resp.read())
+            if data.get("code") == 200:
+                global ALIST_TOKEN
+                ALIST_TOKEN = data["data"]["token"]
+                return True
+            print(f"  [警告] Alist 登录失败: {data.get('message')}")
+    except Exception as e:
+        print(f"  [警告] Alist 登录请求失败: {e}")
+    return False
 
 
 def find_main_plist(zip_file: zipfile.ZipFile) -> str | None:
@@ -115,11 +153,11 @@ def extract_ipa_metadata(ipa_path: Path) -> dict | None:
                 icon_output_path = ICON_DIR / icon_filename
                 with zf.open(icon_name_in_zip) as src, open(icon_output_path, "wb") as dst:
                     dst.write(src.read())
-                icon_url = f"{BASE_DOWNLOAD_URL}icons/{icon_filename}"
+                icon_url = url_with_token(f"{BASE_DOWNLOAD_URL}icons/{icon_filename}")
 
             file_size = ipa_path.stat().st_size
             now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            download_url = f"{BASE_DOWNLOAD_URL}{ipa_path.name}"
+            download_url = url_with_token(f"{BASE_DOWNLOAD_URL}{ipa_path.name}")
 
             return {
                 "name": display_name,
@@ -167,6 +205,13 @@ def main():
         sys.exit(1)
 
     print(f"找到 {len(ipa_files)} 个 IPA 文件，开始处理...\n")
+
+    if USE_TOKEN:
+        print("正在获取 Alist 下载 token...")
+        if alist_login():
+            print("  → token 获取成功\n")
+        else:
+            print("  → token 获取失败，URL 将不带认证信息\n")
 
     apps = []
     for ipa_path in ipa_files:
